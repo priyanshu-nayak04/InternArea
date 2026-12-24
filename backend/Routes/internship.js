@@ -1,8 +1,9 @@
 const express = require("express");
 const router = express.Router();
 const Internship = require("../Model/Internship");
+const { verifyAdmin } = require("../utils/adminAuth");
 
-router.post("/", async (req, res) => {
+router.post("/", verifyAdmin, async (req, res) => {
   const Internshipdata = new Internship({
     title: req.body.title,
     company: req.body.company,

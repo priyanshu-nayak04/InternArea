@@ -2,8 +2,9 @@ const express = require("express");
 const router = express.Router();
 
 const Job = require("../Model/Job");
+const { verifyAdmin } = require("../utils/adminAuth");
 
-router.post("/", async (req, res) => {
+router.post("/", verifyAdmin, async (req, res) => {
   const jobdata = new Job({
     title: req.body.title,
     company: req.body.company,

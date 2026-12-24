@@ -77,6 +77,9 @@ const Navbar = () => {
               <Link href={"/resume-builder"} className="text-gray-700 hover:text-blue-600 text-sm font-medium">
                 {t("resumeBuilder")}
               </Link>
+              <Link href={"/adminlogin"} className="text-blue-600 hover:text-blue-700 text-sm font-semibold">
+                Admin
+              </Link>
               <select
                 value={lang}
                 onChange={(e) => changeLanguage(e.target.value as SupportedLang, user?.uid)}
