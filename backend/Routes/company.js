@@ -6,6 +6,7 @@ const Internship = require("../Model/Internship");
 const Job = require("../Model/Job");
 const Application = require("../Model/Application");
 const Notification = require("../Model/Notification");
+const { verifyAdmin } = require("../utils/adminAuth");
 
 // Register a company (starts in pending verification)
 router.post("/register", async (req, res) => {
@@ -71,7 +72,7 @@ router.get("/", async (req, res) => {
 });
 
 // Admin verify / approve / reject / suspend company
-router.put("/:id/verify", async (req, res) => {
+router.put("/:id/verify", verifyAdmin, async (req, res) => {
   try {
     const { status, notes } = req.body;
     if (!["approved", "rejected", "suspended", "needs_info"].includes(status)) {

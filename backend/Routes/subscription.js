@@ -115,22 +115,28 @@ router.post("/create-order", async (req, res) => {
 // Verify payment signature & activate subscription
 router.post("/verify-payment", async (req, res) => {
   try {
-    const { uid, razorpayOrderId, razorpayPaymentId, razorpaySignature, isTestMode } = req.body;
+    const { uid, razorpayOrderId, razorpayPaymentId, razorpaySignature } = req.body;
     const tx = await PaymentTransaction.findOne({ razorpayOrderId });
     if (!tx) return res.status(404).json({ error: "Transaction not found" });
+    if (tx.uid !== uid) return res.status(403).json({ error: "Transaction ownership mismatch" });
     if (tx.status === "paid") return res.status(409).json({ error: "Duplicate payment verification" });
 
-    if (!isTestMode) {
-      const secret = process.env.RAZORPAY_KEY_SECRET || "rzp_test_secret_internsurf_demo";
-      const expectedSig = crypto
-        .createHmac("sha256", secret)
-        .update(`${razorpayOrderId}|${razorpayPaymentId}`)
-        .digest("hex");
-      if (expectedSig !== razorpaySignature) {
-        tx.status = "failed";
-        await tx.save();
-        return res.status(400).json({ error: "Invalid payment signature" });
-      }
+    const secret = process.env.RAZORPAY_KEY_SECRET;
+    if (!secret) {
+      return res.status(503).json({ error: "Payment gateway secret is not configured on the server" });
+    }
+    if (!razorpayPaymentId || !razorpaySignature) {
+      return res.status(400).json({ error: "razorpayPaymentId and razorpaySignature are required" });
+    }
+
+    const expectedSig = crypto
+      .createHmac("sha256", secret)
+      .update(`${razorpayOrderId}|${razorpayPaymentId}`)
+      .digest("hex");
+    if (expectedSig !== razorpaySignature) {
+      tx.status = "failed";
+      await tx.save();
+      return res.status(400).json({ error: "Invalid payment signature" });
     }
 
     const invoiceNumber = `INV-${Date.now()}-${crypto.randomInt(100, 999)}`;

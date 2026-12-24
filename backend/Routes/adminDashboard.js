@@ -1,5 +1,6 @@
 const express = require("express");
 const router = express.Router();
+const { verifyAdmin } = require("../utils/adminAuth");
 const UserProfile = require("../Model/UserProfile");
 const Company = require("../Model/Company");
 const Course = require("../Model/Course");
@@ -9,6 +10,8 @@ const Application = require("../Model/Application");
 const CourseEnrollment = require("../Model/CourseEnrollment");
 const PaymentTransaction = require("../Model/PaymentTransaction");
 const Post = require("../Model/Post");
+
+router.use(verifyAdmin);
 
 // Centralized system analytics
 router.get("/analytics", async (req, res) => {

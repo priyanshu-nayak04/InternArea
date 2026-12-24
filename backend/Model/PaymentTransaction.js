@@ -3,7 +3,7 @@ const mongoose = require("mongoose");
 const PaymentTransactionSchema = new mongoose.Schema(
   {
     uid: { type: String, required: true, index: true },
-    type: { type: String, enum: ["subscription", "resume"], required: true },
+    type: { type: String, enum: ["subscription", "resume", "course"], required: true },
     plan: { type: String, enum: ["free", "bronze", "silver", "gold", null], default: null },
     amount: { type: Number, required: true },
     currency: { type: String, default: "INR" },

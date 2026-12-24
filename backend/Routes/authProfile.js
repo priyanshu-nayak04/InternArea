@@ -5,6 +5,7 @@ const crypto = require("crypto");
 const UserProfile = require("../Model/UserProfile");
 const LoginHistory = require("../Model/LoginHistory");
 const { parseClientInfo, lookupLocation } = require("../utils/deviceUtils");
+const { signUserToken } = require("../utils/userAuth");
 const { isWithinMobileLoginWindowIST } = require("../utils/timeUtils");
 const { generateAndSendOtp, verifyOtp } = require("../utils/otpService");
 
@@ -125,6 +126,7 @@ router.post("/sync", async (req, res) => {
 
     res.json({
       user,
+      token: signUserToken(user),
       otpRequired: security.otpRequired,
       otpPurpose: security.otpPurpose,
       sessionId: security.sessionId,

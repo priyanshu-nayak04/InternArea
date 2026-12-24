@@ -42,6 +42,9 @@ export default function App({ Component, pageProps }: AppProps) {
 
           try {
             const res = await axios.post(`${API_BASE_URL}/auth/sync`, baseUser);
+            if (res.data?.token) {
+              localStorage.setItem("internsurf_token", res.data.token);
+            }
             if (res.data?.user?.preferredLanguage) {
               localStorage.setItem("internsurf_lang", res.data.user.preferredLanguage);
             }
@@ -72,6 +75,7 @@ export default function App({ Component, pageProps }: AppProps) {
             }
           }
         } else {
+          localStorage.removeItem("internsurf_token");
           dispatch(logout());
         }
       });

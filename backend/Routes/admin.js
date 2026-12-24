@@ -17,6 +17,22 @@ console.log("Admin config:", {
 
 router.post("/register", async (req, res) => {
   try {
+    const adminCount = await AdminUser.countDocuments();
+    if (adminCount > 0) {
+      const authHeader = req.headers.authorization;
+      if (!authHeader || !authHeader.startsWith("Bearer ")) {
+        return res.status(403).json({ success: false, message: "Only an existing admin can register new admins" });
+      }
+      try {
+        const decoded = jwt.verify(authHeader.split(" ")[1], process.env.JWT_SECRET);
+        if (decoded.role !== "admin") {
+          return res.status(403).json({ success: false, message: "Admin access required" });
+        }
+      } catch {
+        return res.status(401).json({ success: false, message: "Invalid admin token" });
+      }
+    }
+
     const { name, email, username, phone, department, password } = req.body;
     if (!name || !email || !username || !phone || !password) {
       return res.status(400).json({ success: false, message: "All required fields must be filled" });

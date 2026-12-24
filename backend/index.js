@@ -3,6 +3,7 @@ require("dotenv").config();
 
 const bodyparser = require("body-parser");
 const express = require("express");
+const helmet = require("helmet");
 const cors = require("cors");
 const connectDB = require("./db");
 const router = require("./Routes/index");
@@ -10,6 +11,9 @@ const { rateLimit } = require("express-rate-limit");
 
 const app = express();
 const PORT = process.env.PORT || 5000;
+
+app.set("trust proxy", 1);
+app.use(helmet());
 
 // Middleware
 app.use(cors({
@@ -37,7 +41,10 @@ app.use("/api", apiLimiter);
 
 // Home route
 app.get("/", (req, res) => {
-  res.send("hello this is internsuf backend");
+  res.send("hello this is internsurf backend");
+});
+app.get("/health", (req, res) => {
+  res.status(200).json({ status: "ok", service: "internsurf-backend", timestamp: new Date().toISOString() });
 });
 
 // API routes

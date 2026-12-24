@@ -4,6 +4,8 @@ const crypto = require("crypto");
 const bcrypt = require("bcryptjs");
 const UserProfile = require("../Model/UserProfile");
 const PasswordResetHistory = require("../Model/PasswordResetHistory");
+const LoginHistory = require("../Model/LoginHistory");
+const { sendEmail } = require("../utils/emailService");
 const config = require("../config/appConfig");
 const { parseClientInfo } = require("../utils/deviceUtils");
 const { generateAndSendOtp, verifyOtp } = require("../utils/otpService");
@@ -127,14 +129,23 @@ router.post("/reset", async (req, res) => {
     if (isTemp) {
       verifiedRecord.tempPasswordGenerated = true;
       await verifiedRecord.save();
+      if (user.email) {
+        await sendEmail({
+          to: user.email,
+          subject: "internsurf Temporary Password",
+          text: `Your temporary password is: ${plainPassword}. You will be required to change it on your next login.`,
+        });
+      }
     }
+
+    // Invalidate existing active sessions after password reset
+    await LoginHistory.updateMany({ uid: user.uid, isActiveSession: true }, { isActiveSession: false });
 
     res.json({
       success: true,
       message: isTemp
-        ? "Temporary password generated. You will be required to change it on your next login."
+        ? "Temporary password generated and sent to your registered email. You will be required to change it on your next login."
         : "Password updated successfully.",
-      ...(isTemp ? { tempPassword: plainPassword } : {}),
     });
   } catch (err) {
     res.status(500).json({ error: "Failed to reset password" });
