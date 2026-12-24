@@ -4,6 +4,7 @@ const OtpRecordSchema = new mongoose.Schema(
   {
     identifier: { type: String, required: true, index: true },
     uid: { type: String, index: true },
+    sessionId: { type: String, index: true, default: null },
     purpose: {
       type: String,
       enum: ["forgot_password", "french_language", "resume_builder", "chrome_login", "unrecognized_device"],

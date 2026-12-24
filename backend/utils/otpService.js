@@ -15,13 +15,16 @@ function generateNumericOtp(length = 6) {
   return otp;
 }
 
-async function generateAndSendOtp({ identifier, uid = null, purpose }) {
-  const existing = await OtpRecord.findOne({
+async function generateAndSendOtp({ identifier, uid = null, sessionId = null, purpose }) {
+  const existingQuery = {
     identifier,
     purpose,
     used: false,
     expiresAt: { $gt: new Date() },
-  }).sort({ createdAt: -1 });
+  };
+  if (sessionId) existingQuery.sessionId = sessionId;
+
+  const existing = await OtpRecord.findOne(existingQuery).sort({ createdAt: -1 });
 
   if (existing && existing.resendCount >= config.OTP_RESEND_LIMIT) {
     const err = new Error("Maximum OTP resend limit reached. Please try again later.");
@@ -44,6 +47,7 @@ async function generateAndSendOtp({ identifier, uid = null, purpose }) {
     await OtpRecord.create({
       identifier,
       uid,
+      sessionId,
       purpose,
       otpHash,
       expiresAt,
@@ -71,12 +75,16 @@ async function generateAndSendOtp({ identifier, uid = null, purpose }) {
   };
 }
 
-async function verifyOtp({ identifier, purpose, otp }) {
-  const record = await OtpRecord.findOne({
+async function verifyOtp({ identifier, purpose, otp, uid = null, sessionId = null }) {
+  const query = {
     identifier,
     purpose,
     used: false,
-  }).sort({ createdAt: -1 });
+  };
+  if (uid) query.uid = uid;
+  if (sessionId) query.sessionId = sessionId;
+
+  const record = await OtpRecord.findOne(query).sort({ createdAt: -1 });
 
   if (!record) {
     const err = new Error("No active OTP found. Please request a new one.");

@@ -5,7 +5,8 @@ const crypto = require("crypto");
 const UserProfile = require("../Model/UserProfile");
 const LoginHistory = require("../Model/LoginHistory");
 const { parseClientInfo, lookupLocation } = require("../utils/deviceUtils");
-const { signUserToken } = require("../utils/userAuth");
+const { signUserToken, verifyUser } = require("../utils/userAuth");
+const { verifyFirebaseIdToken } = require("../utils/firebaseAdmin");
 const { isWithinMobileLoginWindowIST } = require("../utils/timeUtils");
 const { generateAndSendOtp, verifyOtp } = require("../utils/otpService");
 
@@ -62,6 +63,7 @@ async function evaluateLoginSecurity(req, user) {
     const otpRes = await generateAndSendOtp({
       identifier: user.email,
       uid: user.uid,
+      sessionId,
       purpose: otpPurpose,
     });
     devOtp = otpRes.devOtp;
@@ -92,21 +94,37 @@ async function evaluateLoginSecurity(req, user) {
 // Sync Firebase or OAuth user & run login security checks
 router.post("/sync", async (req, res) => {
   try {
-    const { uid, email, name, photo, phoneNumber } = req.body;
-    if (!uid) return res.status(400).json({ error: "uid is required" });
+    const authHeader = req.headers.authorization;
+    if (!authHeader || !authHeader.startsWith("Bearer ")) {
+      return res.status(401).json({ error: "Firebase ID token is required" });
+    }
+    const idToken = authHeader.split(" ")[1];
+    let decoded;
+    try {
+      decoded = await verifyFirebaseIdToken(idToken);
+    } catch (err) {
+      if (err.statusCode === 503) {
+        return res.status(503).json({ error: err.message });
+      }
+      return res.status(401).json({ error: "Invalid or expired Firebase ID token" });
+    }
+
+    const uid = decoded.uid;
+    const email = decoded.email || "";
+    const name = decoded.name || "internsurf User";
+    const photo = decoded.picture || "";
+    const phoneNumber = decoded.phone_number || "";
 
     let user = await UserProfile.findOne({ uid });
     if (!user) {
       user = await UserProfile.create({
         uid,
-        email: email || "",
-        name: name || "internsurf User",
+        email,
+        name,
         username: generateUsername(name, email),
-        photo: photo || "",
-        phoneNumber: phoneNumber || "",
+        photo,
+        phoneNumber,
       });
-
-      console.log("Created user:", user._id);
     } else {
       if (email && !user.email) user.email = email;
       if (name && !user.name) user.name = name;
@@ -115,10 +133,6 @@ router.post("/sync", async (req, res) => {
       await user.save();
     }
 
-    const count = await UserProfile.countDocuments();
-    console.log("Total users in database:", count);
-    console.log("Current_user:", user._id);
-
     const security = await evaluateLoginSecurity(req, user);
     if (security.blocked) {
       return res.status(security.statusCode).json({ error: security.message, blocked: true });
@@ -126,7 +140,7 @@ router.post("/sync", async (req, res) => {
 
     res.json({
       user,
-      token: signUserToken(user),
+      ...(security.otpRequired ? {} : { token: signUserToken(user) }),
       otpRequired: security.otpRequired,
       otpPurpose: security.otpPurpose,
       sessionId: security.sessionId,
@@ -196,49 +210,62 @@ router.post("/local-login", async (req, res) => {
 // Verify OTP for Chrome or unrecognized device login
 router.post("/verify-login-otp", async (req, res) => {
   try {
-    const { uid, email, otp, purpose, sessionId } = req.body;
-    if (!email || !otp || !purpose) {
-      return res.status(400).json({ error: "Email, OTP, and purpose are required" });
+    const authHeader = req.headers.authorization;
+    if (!authHeader || !authHeader.startsWith("Bearer ")) {
+      return res.status(401).json({ error: "Firebase ID token is required" });
+    }
+    let decoded;
+    try {
+      decoded = await verifyFirebaseIdToken(authHeader.split(" ")[1]);
+    } catch (err) {
+      if (err.statusCode === 503) return res.status(503).json({ error: err.message });
+      return res.status(401).json({ error: "Invalid or expired Firebase ID token" });
     }
 
-    await verifyOtp({ identifier: email, purpose, otp });
+    const { otp, purpose, sessionId } = req.body;
+    const uid = decoded.uid;
+    const email = decoded.email;
+    if (!email || !otp || !purpose || !sessionId) {
+      return res.status(400).json({ error: "Email, OTP, purpose, and sessionId are required" });
+    }
+
+    await verifyOtp({ identifier: email, purpose, otp, uid, sessionId });
 
     const client = parseClientInfo(req);
-    const user = await UserProfile.findOne({ $or: [{ uid }, { email: email.toLowerCase() }] });
-    if (user) {
-      const alreadyTrusted = user.trustedDevices.some(
-        (d) => d.fingerprint === client.fingerprint && d.ipAddress === client.ipAddress
-      );
-      if (!alreadyTrusted) {
-        user.trustedDevices.push({
-          fingerprint: client.fingerprint,
-          browser: client.browser,
-          os: client.os,
-          deviceType: client.deviceType,
-          ipAddress: client.ipAddress,
-        });
-        await user.save();
-      }
+    const user = await UserProfile.findOne({ uid });
+    if (!user) return res.status(404).json({ error: "User not found" });
+
+    const alreadyTrusted = user.trustedDevices.some(
+      (d) => d.fingerprint === client.fingerprint && d.ipAddress === client.ipAddress
+    );
+    if (!alreadyTrusted) {
+      user.trustedDevices.push({
+        fingerprint: client.fingerprint,
+        browser: client.browser,
+        os: client.os,
+        deviceType: client.deviceType,
+        ipAddress: client.ipAddress,
+      });
+      await user.save();
     }
 
-    if (sessionId) {
-      await LoginHistory.findOneAndUpdate(
-        { sessionId },
-        { status: "success", otpVerified: true, isActiveSession: true }
-      );
-    }
+    await LoginHistory.findOneAndUpdate(
+      { sessionId, uid },
+      { status: "success", otpVerified: true, isActiveSession: true }
+    );
 
-    res.json({ verified: true, message: "Device verified and trusted" });
+    res.json({ verified: true, token: signUserToken(user), message: "Device verified and trusted" });
   } catch (err) {
     res.status(err.statusCode || 400).json({ error: err.message });
   }
 });
 
 // Change password (clears mustChangePassword)
-router.post("/change-password", async (req, res) => {
+router.post("/change-password", verifyUser, async (req, res) => {
   try {
-    const { uid, newPassword } = req.body;
-    if (!uid || !newPassword || newPassword.length < 6) {
+    const uid = req.user.uid;
+    const { newPassword } = req.body;
+    if (!newPassword || newPassword.length < 6) {
       return res.status(400).json({ error: "Password must be at least 6 characters" });
     }
     const passwordHash = await bcrypt.hash(newPassword, 10);
@@ -255,8 +282,11 @@ router.post("/change-password", async (req, res) => {
 });
 
 // Get login history & active sessions
-router.get("/login-history/:uid", async (req, res) => {
+router.get("/login-history/:uid", verifyUser, async (req, res) => {
   try {
+    if (req.user.uid !== req.params.uid) {
+      return res.status(403).json({ error: "Forbidden: cannot access another user's login history" });
+    }
     const history = await LoginHistory.find({ uid: req.params.uid })
       .sort({ createdAt: -1 })
       .limit(50);
@@ -267,9 +297,11 @@ router.get("/login-history/:uid", async (req, res) => {
 });
 
 // Revoke an active session remotely
-router.post("/revoke-session", async (req, res) => {
+router.post("/revoke-session", verifyUser, async (req, res) => {
   try {
-    const { uid, sessionId } = req.body;
+    const uid = req.user.uid;
+    const { sessionId } = req.body;
+    if (!sessionId) return res.status(400).json({ error: "sessionId is required" });
     await LoginHistory.findOneAndUpdate({ uid, sessionId }, { isActiveSession: false });
     res.json({ success: true, message: "Session signed out remotely" });
   } catch (err) {
@@ -278,8 +310,11 @@ router.post("/revoke-session", async (req, res) => {
 });
 
 // Get user profile
-router.get("/profile/:uid", async (req, res) => {
+router.get("/profile/:uid", verifyUser, async (req, res) => {
   try {
+    if (req.user.uid !== req.params.uid) {
+      return res.status(403).json({ error: "Forbidden: cannot access another user's profile" });
+    }
     const user = await UserProfile.findOne({ uid: req.params.uid }).select("-passwordHash");
     if (!user) return res.status(404).json({ error: "User not found" });
     res.json(user);

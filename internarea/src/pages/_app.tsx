@@ -11,7 +11,7 @@ import { ToastContainer, toast } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import { LanguageProvider } from "@/i18n/LanguageContext";
 import axios from "axios";
-import { API_BASE_URL } from "@/utils/api";
+import { API_BASE_URL, apiClient } from "@/utils/api";
 import Head from "next/head";
 
 export default function App({ Component, pageProps }: AppProps) {
@@ -41,9 +41,16 @@ export default function App({ Component, pageProps }: AppProps) {
           dispatch(login(baseUser));
 
           try {
-            const res = await axios.post(`${API_BASE_URL}/auth/sync`, baseUser);
-            if (res.data?.token) {
+            const firebaseToken = await authuser.getIdToken();
+            const res = await axios.post(
+              `${API_BASE_URL}/auth/sync`,
+              {},
+              { headers: { Authorization: `Bearer ${firebaseToken}` } }
+            );
+            if (res.data?.token && !res.data?.otpRequired) {
               localStorage.setItem("internsurf_token", res.data.token);
+            } else {
+              localStorage.removeItem("internsurf_token");
             }
             if (res.data?.user?.preferredLanguage) {
               localStorage.setItem("internsurf_lang", res.data.user.preferredLanguage);
@@ -84,19 +91,27 @@ export default function App({ Component, pageProps }: AppProps) {
 
     const handleVerifyLoginOtp = async (e: React.FormEvent) => {
       e.preventDefault();
-      if (!otpModal) return;
+      if (!otpModal || !auth.currentUser) return;
       try {
-        await axios.post(`${API_BASE_URL}/auth/verify-login-otp`, {
-          uid: otpModal.uid,
-          email: otpModal.email,
-          otp: otpInput,
-          purpose: otpModal.purpose,
-          sessionId: otpModal.sessionId,
-        });
-        toast.success("Device verified & trusted!");
-        sessionStorage.setItem(`internsurf_login_verified_${otpModal.uid}`, "true");
-        setOtpModal(null);
-        setOtpInput("");
+        const firebaseToken = await auth.currentUser.getIdToken();
+        const res = await axios.post(
+          `${API_BASE_URL}/auth/verify-login-otp`,
+          {
+            otp: otpInput,
+            purpose: otpModal.purpose,
+            sessionId: otpModal.sessionId,
+          },
+          { headers: { Authorization: `Bearer ${firebaseToken}` } }
+        );
+        if (res.data?.verified && res.data?.token) {
+          localStorage.setItem("internsurf_token", res.data.token);
+          sessionStorage.setItem(`internsurf_login_verified_${otpModal.uid}`, "true");
+          toast.success("Device verified & trusted!");
+          setOtpModal(null);
+          setOtpInput("");
+        } else {
+          toast.error("Verification incomplete");
+        }
       } catch (err: any) {
         toast.error(err?.response?.data?.error || "Invalid OTP");
       }
@@ -109,8 +124,7 @@ export default function App({ Component, pageProps }: AppProps) {
         return;
       }
       try {
-        await axios.post(`${API_BASE_URL}/auth/change-password`, {
-          uid: forcePwdModal.uid,
+        await apiClient.post("/auth/change-password", {
           newPassword: newPwd,
         });
         toast.success("Password updated successfully!");
