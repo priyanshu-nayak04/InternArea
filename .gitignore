@@ -1,0 +1,10 @@
+node_modules/
+backend/node_modules/
+internarea/node_modules/
+internarea/.next/
+backend/.env
+internarea/.env*
+android/.gradle/
+android/build/
+android/app/build/
+*.log
